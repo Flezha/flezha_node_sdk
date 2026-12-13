@@ -166,7 +166,10 @@ export interface Ctx<TOut = never, TState = void, TChange = never> {
    * service `stableId()` as an idempotency key where it takes one. `name` names
    * the call: a non-empty string of at most 255 bytes, counted per invocation,
    * so a call of another name added before this one leaves its kept result
-   * where it was. One call runs at a time; a concurrent one is refused.
+   * where it was. Calls may run side by side (`Promise.all`); a name still
+   * running, or one that already ran beside another call, is refused, so name
+   * each call that runs beside another once. Await every call before
+   * returning: one still running then is not kept.
    *
    * The result is encoded as an output naming no codec encodes a value (bytes as
    * they are, a string as UTF-8, anything else as JSON) and read back as JSON,

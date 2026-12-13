@@ -390,16 +390,16 @@ export class Invocation implements Ctx<unknown, unknown, unknown> {
       const value = await fn();
       encoded = codec ? Buffer.from(codec.encode(value)) : plainPayload(value, `effect '${name}'`);
     } catch (error) {
-      bridge.effectRelease(token, item);
+      bridge.effectRelease(token, item, name);
       throw error;
     }
     if (start.status === 'unrecorded') {
-      bridge.effectRelease(token, item);
+      bridge.effectRelease(token, item, name);
       return effectDecode(encoded, codec);
     }
     let first: Uint8Array | null;
     try {
-      first = await bridge.effectEnd(token, item, encoded);
+      first = await bridge.effectEnd(token, item, name, encoded);
     } catch (error) {
       throw effectRefused(error);
     }

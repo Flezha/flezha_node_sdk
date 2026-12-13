@@ -243,9 +243,9 @@ export interface Native {
    * Keep a `run` begin's encoded result, waiting for the controller: `null` to
    * return the call's own result, or the result kept first.
    */
-  effectEnd(token: bigint, item: number, payload: Uint8Array): Promise<Buffer | null>;
-  /** End a begun effect without keeping anything. Never waits. */
-  effectRelease(token: bigint, item: number): void;
+  effectEnd(token: bigint, item: number, name: string, payload: Uint8Array): Promise<Buffer | null>;
+  /** End the begun effect `name` without keeping anything. Never waits. */
+  effectRelease(token: bigint, item: number, name: string): void;
   spawnWait(handle: bigint): Promise<string | null>;
   adminCall(verb: string, args: string): Promise<string>;
   /**

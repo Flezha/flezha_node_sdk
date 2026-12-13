@@ -67,16 +67,24 @@ const MAX_EFFECT_NAME = 255;
 
 /**
  * One input's effect results, by name in call order, and the invocation's count
- * of each name and the call whose function is running.
+ * of each name, the ordinal of each call whose function is running, and the
+ * names that ran beside another call.
  */
 interface Effects {
   kept: Map<string, Uint8Array[]>;
   replaying: boolean;
   ordinals: Map<string, number>;
-  running?: { name: string; ordinal: number };
+  running: Map<string, number>;
+  beside: Set<string>;
 }
 
-const liveEffects = (): Effects => ({ kept: new Map(), replaying: false, ordinals: new Map() });
+const liveEffects = (): Effects => ({
+  kept: new Map(),
+  replaying: false,
+  ordinals: new Map(),
+  running: new Map(),
+  beside: new Set(),
+});
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 
@@ -155,9 +163,9 @@ export class TaskletTestHarness<TIn, TOut, TState, TChange> {
   private readonly bridge: CoreBridge = {
     ...resolvedSpawns(),
     effectBegin: (_token, _item, name) => this.effectBegin(name),
-    effectEnd: async (_token, _item, payload) => this.effectEnd(payload),
-    effectRelease: () => {
-      this.effects.running = undefined;
+    effectEnd: async (_token, _item, name, payload) => this.effectEnd(name, payload),
+    effectRelease: (_token, _item, name) => {
+      this.effects.running.delete(name);
     },
   };
   /** Each live input's effect results, in order, and how many replays ran. */
@@ -298,7 +306,12 @@ export class TaskletTestHarness<TIn, TOut, TState, TChange> {
       throw flezhaError('effect.bad_name', { name: JSON.stringify(name) });
     }
     const effects = this.effects;
-    if (effects.running) throw flezhaError('effect.nested', { name });
+    if (effects.running.has(name) || effects.beside.has(name)) {
+      throw flezhaError('effect.nested', { name });
+    }
+    if (effects.running.size) {
+      for (const marked of [...effects.running.keys(), name]) effects.beside.add(marked);
+    }
     const ordinal = effects.ordinals.get(name) ?? 0;
     effects.ordinals.set(name, ordinal + 1);
     const result = effects.kept.get(name)?.[ordinal];
@@ -306,18 +319,19 @@ export class TaskletTestHarness<TIn, TOut, TState, TChange> {
     if (effects.replaying) {
       throw new EffectReplayMismatch(this.tasklet.name, name, 'ran its function');
     }
-    effects.running = { name, ordinal };
+    effects.running.set(name, ordinal);
     return { status: 'run' };
   }
 
   /** Keep a live input's result, as the controller does. */
-  private effectEnd(payload: Uint8Array): null {
+  private effectEnd(name: string, payload: Uint8Array): null {
     const { kept, running } = this.effects;
-    if (!running) throw new Error('an end follows a begin that runs');
-    const results = kept.get(running.name) ?? [];
-    results[running.ordinal] = Uint8Array.from(payload);
-    kept.set(running.name, results);
-    this.effects.running = undefined;
+    const ordinal = running.get(name);
+    if (ordinal === undefined) throw new Error('an end follows a begin that runs');
+    const results = kept.get(name) ?? [];
+    results[ordinal] = Uint8Array.from(payload);
+    kept.set(name, results);
+    running.delete(name);
     return null;
   }
 

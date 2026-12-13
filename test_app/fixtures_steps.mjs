@@ -146,10 +146,10 @@ export const syncDurableSteps = defineRelay({
 
 // -- effect_block_steps -----------------------------------------------------
 //
-// The one tasklet calls an outside function through `ctx.effect`, then blocks
-// until released. The input names a file the function appends one line to per
-// run, so a SIGKILL after the effect and a resume on a released runner shows
-// whether the function ran again.
+// The one tasklet makes two outside calls side by side through `ctx.effect`,
+// the second blocking in its function until released. The input names a file
+// each function appends one line to per run, so a SIGKILL after the first was
+// kept and a resume on a released runner shows whether either ran again.
 
 const countRun = (path) => {
   appendFileSync(path, 'ran\n');
@@ -157,8 +157,13 @@ const countRun = (path) => {
 };
 
 const EffectBlock = statelessStep('effect_block', async (input, ctx) => {
-  await ctx.effect('model', () => countRun(input));
-  await blockUntilReleased();
+  await Promise.all([
+    ctx.effect('model', () => countRun(input)),
+    ctx.effect('search', async () => {
+      await blockUntilReleased();
+      return countRun(input);
+    }),
+  ]);
 });
 
 export const effectBlockSteps = defineRelay({

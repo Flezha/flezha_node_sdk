@@ -127,15 +127,40 @@ for (const name of ['', 'm'.repeat(256)]) {
   });
 }
 
-test('an effect inside an effect is refused', async () => {
+const nested = (error) => error instanceof FlezhaError && error.code === 'effect.nested';
+
+test('a call of a name still running is refused', async () => {
   const Nested = defineTasklet({
     name: 'effect_nested',
-    run: (_input, ctx) => ctx.effect('outer', () => ctx.effect('inner', () => 1)),
+    run: (_input, ctx) => ctx.effect('outer', () => ctx.effect('outer', () => 1)),
   });
-  await assert.rejects(
-    TaskletTestHarness.of(Nested).feed('q'),
-    (error) => error instanceof FlezhaError && error.code === 'effect.nested',
-  );
+  await assert.rejects(TaskletTestHarness.of(Nested).feed('q'), nested);
+});
+
+test('calls run side by side and a replay is served them', async () => {
+  let runs = 0;
+  const Beside = defineTasklet({
+    name: 'effect_beside',
+    run: async (_input, ctx) => {
+      const call = (name) => ctx.effect(name, () => `${name}#${(runs += 1)}`);
+      for (const answer of await Promise.all([call('model'), call('tool')])) ctx.emit(answer);
+    },
+  });
+  const harness = TaskletTestHarness.of(Beside);
+  assert.deepEqual((await harness.feed('q')).emits, ['model#1', 'tool#2']);
+  assert.deepEqual((await harness.feed('q', { replay: true })).emits, ['model#1', 'tool#2']);
+  assert.equal(runs, 2, 'the replay ran no function');
+});
+
+test('a name that ran beside another is refused', async () => {
+  const Again = defineTasklet({
+    name: 'effect_again',
+    run: async (_input, ctx) => {
+      await Promise.all([ctx.effect('model', () => 1), ctx.effect('tool', () => 2)]);
+      await ctx.effect('model', () => 3);
+    },
+  });
+  await assert.rejects(TaskletTestHarness.of(Again).feed('q'), nested);
 });
 
 test('a failing function keeps nothing and its error propagates', async () => {
@@ -164,8 +189,8 @@ test('a result the controller kept first is what the call returns, and the run i
     seen.push(`begin ${token}/${item}/${name}`);
     return { status: 'run' };
   };
-  bridge.effectEnd = async (_token, _item, payload) => {
-    seen.push(`end ${Buffer.from(payload).toString('utf8')}`);
+  bridge.effectEnd = async (_token, _item, name, payload) => {
+    seen.push(`end ${name} ${Buffer.from(payload).toString('utf8')}`);
     return Buffer.from('{"answer":"first"}');
   };
   bridge.effectRelease = () => seen.push('release');
@@ -175,5 +200,5 @@ test('a result the controller kept first is what the call returns, and the run i
   });
   assert.equal(effect.verdict, 'ok', effect.message);
   assert.deepEqual(returned, { answer: 'first' });
-  assert.deepEqual(seen, ['begin 7/0/model', 'end {"answer":"second"}']);
+  assert.deepEqual(seen, ['begin 7/0/model', 'end model {"answer":"second"}']);
 });
