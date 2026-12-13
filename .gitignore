@@ -4,6 +4,8 @@ dist/
 # source beside them are tracked.
 native/*.node
 native/target/
+# The tag in native/Cargo.toml decides the core's commit; a lock would pin it a second time.
+native/Cargo.lock
 # Fetched from a core release and checked against its manifest: the fake
 # controller, and the contract set the fixture tests resolve against.
 .core/
