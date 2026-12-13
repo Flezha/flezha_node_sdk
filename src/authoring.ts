@@ -118,7 +118,7 @@ export interface ChannelSpec {
    */
   sinkEncode?: (value: unknown) => Uint8Array;
   /** A `call(...)` end's chain: applied to each value before it becomes a request. */
-  callEnd?: Omit<ConsumerEdge, 'tasklet'>;
+  callEnd?: Omit<ConsumerEdge, 'tasklet'> & { routed: boolean };
   /** The format the relay's API announces: an entry's input, an output's value. */
   codec?: ChannelCodec | 'custom';
   /** An entry's JSON Schema and description, announced in the relay's API. */
@@ -487,10 +487,11 @@ class EdgeStream<T> implements Stream<T> {
   call<A = unknown>(target: CallTarget, options: CallOptions): Stream<Response<T, A>> {
     const channel = this.plugChannel();
     const [, codec] = this.builder.channelCodec(channel, [options]);
-    const [encode, decode] = callCodec(codec, channel);
+    const routed = typeof target === 'object' && 'only' in target;
+    const [encode, decode] = callCodec(codec, channel, routed);
     // The call closes this handle's chain: its transforms and key are the end's.
     this.record(channel, callLink(target, options, `${channel.name}.response`));
-    channel.callEnd = { transforms: this.pending.transforms, keyBy: this.pending.keyBy };
+    channel.callEnd = { transforms: this.pending.transforms, keyBy: this.pending.keyBy, routed };
     channel.sink ??= channel.name;
     channel.sinkEncode ??= encode;
     return this.builder.input(`${channel.name}.response`, decode) as Stream<Response<T, A>>;

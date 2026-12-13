@@ -167,6 +167,7 @@ export class TaskletTestHarness<TIn, TOut, TState, TChange> {
     effectRelease: (_token, _item, name) => {
       this.effects.running.delete(name);
     },
+    adminCall: async () => '[]',
   };
   /** Each live input's effect results, in order, and how many replays ran. */
   private readonly keptEffects: Array<Map<string, Uint8Array[]>> = [];

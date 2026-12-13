@@ -61,7 +61,7 @@ export interface StartResult {
 }
 
 export class Control {
-  constructor(private readonly native: Native) {}
+  constructor(private readonly native: Pick<Native, 'adminCall'>) {}
 
   /** Start a relay of `factoryId`. */
   async startRelay(factoryId: string, options: StartOptions = {}): Promise<StartResult> {

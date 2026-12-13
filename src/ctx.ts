@@ -10,6 +10,8 @@
 
 import { encodeValue, plainPayload, plainValue, type Codec } from './codec.js';
 import { applyTransforms, runsInSteps } from './authoring.js';
+import type { Callable, Routed } from './call.js';
+import { Control } from './control.js';
 import type { ChannelSpec, ClassSpec, ConsumerEdge, TaskNode } from './authoring.js';
 import type {
   Native,
@@ -45,6 +47,7 @@ export type CoreBridge = Pick<
   | 'effectBegin'
   | 'effectEnd'
   | 'effectRelease'
+  | 'adminCall'
 >;
 
 /** The item index of an invocation that runs no work item; the core refuses its part. */
@@ -240,9 +243,17 @@ export class Invocation implements Ctx<unknown, unknown, unknown> {
     options: EmitOptions | undefined,
   ): NativeOutput[] {
     const end = channel.callEnd!;
-    return applyTransforms(end.transforms, value).map((request) =>
-      this.pluginOutput(channel, request, options, end.keyBy?.(request)),
-    );
+    return applyTransforms(end.transforms, value).map((request) => {
+      if (!end.routed) return this.pluginOutput(channel, request, options, end.keyBy?.(request));
+      const { relay, channel: entry, key, value: sent } = request as Routed;
+      const output = this.pluginOutput(channel, sent, options, key);
+      // The route rides under the keys the core stamps a routed end's target from.
+      const route = [
+        { key: 'flz.call', value: relay },
+        { key: 'flz.call_channel', value: entry },
+      ];
+      return { ...output, metadata: [...(output.metadata ?? []), ...route] };
+    });
   }
 
   private stepsOutput(channel: ChannelSpec, consumer: number, value: unknown): NativeOutput {
@@ -354,6 +365,13 @@ export class Invocation implements Ctx<unknown, unknown, unknown> {
       result === undefined || result === null
         ? new Uint8Array()
         : plainPayload(result, `tasklet '${this.input.node.name}'`);
+  }
+
+  async callable(): Promise<Callable[]> {
+    return (await new Control(this.input.bridge).call(
+      'Relay.callable',
+      this.input.spec.factoryId,
+    )) as Callable[];
   }
 
   spawnSteps(factoryId: string, payload: unknown, options: SpawnOptions = {}): SpawnHandle {

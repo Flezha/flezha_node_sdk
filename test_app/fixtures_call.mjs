@@ -48,7 +48,7 @@ const sessionKnobs = { durable: fixtureDurable(), maxDurationMs: 600_000 };
 export const callPricing = defineRelay({
   factoryId: 'call_pricing',
   channels: (c) => {
-    c.input('in', { codec: 'text' })
+    c.input('in', { codec: 'text', description: 'Prices a request' })
       .into(
         step('pricing_quote', (input, ctx) => {
           if (!input.startsWith('silent')) ctx.emit(`price:${input}`);
@@ -68,6 +68,31 @@ const ordersGraph = (c) => {
 };
 
 export const callOrders = defineRelay({ factoryId: 'call_orders', channels: ordersGraph });
+
+/**
+ * Routes each `<relay>:<text>` turn to that relay's `in`, which only a `call_pricing` relay may
+ * be; each outcome line ends with the tools `ctx.callable()` reads.
+ */
+export const callRouter = defineRelay({
+  factoryId: 'call_router',
+  channels: (c) => {
+    c.input('in', { codec: 'text' })
+      .into(
+        step('router_ask', (input, ctx) =>
+          ctx.emit({ relay: input.split(':')[0], channel: 'in', value: input }),
+        ),
+      )
+      .named('route')
+      .call({ only: ['call_pricing'] }, CALL)
+      .into(
+        step('router_answer', async (response, ctx) => {
+          const tools = (await ctx.callable()).map((c) => c.name).join(',');
+          ctx.emit(`${render({ ...response, request: response.request.value })} tools=${tools}`);
+        }),
+      )
+      .output('routed');
+  },
+});
 
 /** `call_orders` as a session: `order_ask`'s channel ends only in the call. */
 export const callOrdersSteps = defineRelay({

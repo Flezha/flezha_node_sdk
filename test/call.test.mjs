@@ -10,6 +10,7 @@ import {
   FlezhaError,
   defineTasklet,
   defineRelay,
+  routedFromTool,
 } from '../dist/esm/index.js';
 import { toHostClassDecl, validate } from '../dist/esm/graph.js';
 import { loadNative } from '../dist/esm/native.js';
@@ -188,6 +189,74 @@ test('each request the call chain makes leaves as a plugin output keyed by the c
   );
 });
 
+test('a routed end sends each value where its Routed names', async () => {
+  const spec = defineRelay({
+    factoryId: 'routed_call',
+    channels: (c) => {
+      c.input('in', { codec: 'text' })
+        .into(
+          defineTasklet({
+            name: 'router',
+            run: (input, ctx) =>
+              ctx.emit({ relay: input, channel: 'quote', key: 'eu', value: input }),
+          }),
+        )
+        .call({ only: ['pricing'] }, { deadlineMs: 500, codec: 'text' })
+        .into(echo('reader'));
+    },
+  });
+  assert.deepEqual(toHostClassDecl(spec).channels[1].chains[0][0], {
+    link: 'call',
+    deadline_ms: 500,
+    create: false,
+    response: 'router.response',
+    only: ['pricing'],
+  });
+  const run = async (item) =>
+    (await answer(activationFor('routed_call')({ items: [item] }), depsFor(spec))).effects[0]
+      .outputs;
+  const [request] = await run(inputItem(null, { payload: Buffer.from('pricing-eu') }));
+  assert.deepEqual(
+    [request.key, Buffer.from(request.payload).toString('utf8'), request.metadata.slice(-2)],
+    [
+      'eu',
+      'pricing-eu',
+      [
+        { key: 'flz.call', value: 'pricing-eu' },
+        { key: 'flz.call_channel', value: 'quote' },
+      ],
+    ],
+  );
+  const envelope = { call: 'c', target: 'pricing-eu', created: false };
+  const response = spec.channels[2].decode(
+    Buffer.from(JSON.stringify({ ...envelope, request: b64('q'), value: b64('ok') })),
+  );
+  assert.deepEqual(response.request, { relay: '', channel: '', value: 'q' });
+});
+
+test('a tool call splits into relay, key and value', () => {
+  const callable = [
+    { name: 'pricing_quote', factory: 'pricing', channel: 'quote', argument: null },
+    { name: 'pricing_note', factory: 'pricing', channel: 'note', argument: 'text' },
+  ];
+  assert.deepEqual(
+    routedFromTool(callable, 'pricing_quote', { relay: 'pricing-eu', key: 'eu', pair: 'EURUSD' }),
+    { relay: 'pricing-eu', channel: 'quote', key: 'eu', value: { pair: 'EURUSD' } },
+  );
+  assert.deepEqual(routedFromTool(callable, 'pricing_note', { relay: 'pricing-us', text: 'hi' }), {
+    relay: 'pricing-us',
+    channel: 'note',
+    value: 'hi',
+  });
+  assert.throws(
+    () => routedFromTool(callable, 'orders_take', {}),
+    (error) =>
+      error.code === 'relay.not_allowed' &&
+      error.details.target === 'orders_take' &&
+      error.details.only === 'pricing',
+  );
+});
+
 test('the reference call rows refuse or derive as the fixture states', async () => {
   const { specForTopology } = await testAppModule('conformance.mjs');
   const table = read('test/fixtures/reference_topologies.txt')
@@ -196,7 +265,7 @@ test('the reference call rows refuse or derive as the fixture states', async () 
     .filter((line) => line && !line.startsWith('#'))
     .map((line) => line.split('|').map((part) => part.trim()));
   const rows = table.filter((columns) => columns.length === 4 && columns[1].startsWith('call_'));
-  assert.equal(rows.length, 7);
+  assert.equal(rows.length, 8);
   for (const [verdict, topology] of rows) {
     if (verdict !== 'ok') {
       assert.ok(codesOf(refusal(() => specForTopology(topology))).includes(verdict), topology);

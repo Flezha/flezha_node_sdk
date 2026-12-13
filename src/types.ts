@@ -6,7 +6,7 @@
  * mismatched edge is a compile error rather than a registration-time one.
  */
 
-import type { CallOptions, CallTarget, Response } from './call.js';
+import type { CallOptions, CallTarget, Callable, Response } from './call.js';
 import type { Codec } from './codec.js';
 import type { SpawnHandle } from './ctx.js';
 
@@ -154,6 +154,14 @@ export interface Ctx<TOut = never, TState = void, TChange = never> {
    * reads.
    */
   spawnSteps(factoryId: string, payload: unknown, options?: SpawnOptions): SpawnHandle;
+
+  /**
+   * The channels this relay's routed call ends may reach, in the shape
+   * `tools/list` on the controller's MCP endpoint gives them. Read from the
+   * runner's copy, which the controller keeps current, so it never waits on
+   * the network; empty for a relay with no routed end.
+   */
+  callable(): Promise<Callable[]>;
 
   /**
    * Run `fn`, a call to anything outside the instance (a model, a tool, a

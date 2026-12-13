@@ -18,7 +18,8 @@ export type {
 export type { SendOptions, SendVerdict } from './runner.js';
 export { defineRelay } from './authoring.js';
 export { defineTasklet } from './definition.js';
-export type { CallOptions, CallTarget, Response } from './call.js';
+export type { CallOptions, CallTarget, Callable, Response, Routed } from './call.js';
+export { routedFromTool } from './call.js';
 export type { ChannelSpec, ClassSpec, Link, TaskNode } from './authoring.js';
 export type { SpawnHandle } from './ctx.js';
 export { assertRepresentable, decodeValue, encodeValue, msgpack } from './codec.js';

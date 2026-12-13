@@ -116,6 +116,7 @@ function callStep(stream, verb, arg, wireBack) {
     call_factory: { factory: arg },
     call_factory_nocreate: { factory: arg, create: false },
     call_deadline: 'pricing',
+    call_routed: { only: arg ? arg.split(',') : [] },
   }[verb];
   const deadlineMs = verb === 'call_deadline' ? Number(arg) : 500;
   const response = stream.call(target, { deadlineMs, codec: 'text' });
@@ -221,6 +222,7 @@ function specOf(row) {
           case 'call_factory':
           case 'call_factory_nocreate':
           case 'call_deadline':
+          case 'call_routed':
             stream = callStep(stream, verb, arg, (response) => response.into(taskletFor(id)));
             break;
           case 'into':

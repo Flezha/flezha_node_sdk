@@ -4,7 +4,7 @@
  */
 
 import { channelDecoder, channelEncoder } from './codec.js';
-import { FlezhaError } from './errors.js';
+import { FlezhaError, flezhaError } from './errors.js';
 import { loadNative } from './native.js';
 import type { ChannelCodec } from './types.js';
 
@@ -14,11 +14,66 @@ import type { ChannelCodec } from './types.js';
  * after a `keyBy`, the one whose id is the request's key, started with the
  * request unless `create` is false; without one, a new steps instance per
  * call. `channel` names the callee's entry channel; its first when absent.
+ * `{ only }` is a routed end: each value is a `Routed` naming its own relay
+ * and entry channel, an instance of one of the factories listed (at most 32).
+ * A routed call starts no instance.
  */
 export type CallTarget =
   | string
   | { target: string; channel?: string }
-  | { factory: string; create?: boolean; channel?: string };
+  | { factory: string; create?: boolean; channel?: string }
+  | { only: string[] };
+
+/**
+ * One request of a routed end: the relay and entry channel it goes to, the
+ * key that chooses a partition group's member, and the value, which is all
+ * the call sends. A Response's request holds only that value.
+ */
+export interface Routed {
+  relay: string;
+  channel: string;
+  key?: string;
+  value: unknown;
+}
+
+/**
+ * One channel a routed end may reach, in the shape `tools/list` on the
+ * controller's MCP endpoint gives it, with its factory, its channel and the
+ * argument holding the request value (`null`: the value's properties sit
+ * beside `relay` and `key`).
+ */
+export interface Callable {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  factory: string;
+  channel: string;
+  argument: string | null;
+}
+
+/**
+ * The request a model's tool call names: the entry of `callable` called
+ * `name`, its `args` split into relay, key and value as the MCP endpoint
+ * splits them. A name `callable` does not hold throws `relay.not_allowed`.
+ */
+export function routedFromTool(
+  callable: Callable[],
+  name: string,
+  args: Record<string, unknown>,
+): Routed {
+  const entry = callable.find((c) => c.name === name);
+  if (entry === undefined) {
+    const only = [...new Set(callable.map((c) => c.factory))].join(', ');
+    throw flezhaError('relay.not_allowed', { target: name, only });
+  }
+  const { relay, key, ...rest } = args;
+  return {
+    relay: typeof relay === 'string' ? relay : '',
+    channel: entry.channel,
+    ...(typeof key === 'string' ? { key } : {}),
+    value: entry.argument === null ? rest : (rest[entry.argument] ?? null),
+  };
+}
 
 export interface CallOptions {
   /** How long the caller waits at most, in milliseconds; `call.timeout` after it. */
@@ -49,6 +104,7 @@ export interface CallLink {
   link: 'call';
   target?: string;
   factory?: string;
+  only?: string[];
   deadline_ms: number;
   create: boolean;
   channel?: string;
@@ -61,10 +117,14 @@ export function callLink(target: CallTarget, options: CallOptions, response: str
   const to = typeof target === 'string' ? { target } : target;
   return {
     link: 'call',
-    ...('target' in to ? { target: to.target } : { factory: to.factory }),
+    ...('target' in to
+      ? { target: to.target }
+      : 'only' in to
+        ? { only: to.only }
+        : { factory: to.factory }),
     deadline_ms: options.deadlineMs,
-    create: 'create' in to ? to.create !== false : true,
-    ...(to.channel === undefined ? {} : { channel: to.channel }),
+    create: 'create' in to ? to.create !== false : !('only' in to),
+    ...('channel' in to && to.channel !== undefined ? { channel: to.channel } : {}),
     ...(options.answerChannel === undefined ? {} : { answer_channel: options.answerChannel }),
     response,
   };
@@ -77,6 +137,7 @@ const parts = new Uint32Array(5);
 export function callCodec(
   codec: ChannelCodec | undefined,
   channel: { name: string },
+  routed = false,
 ): [(value: unknown) => Uint8Array, (bytes: Uint8Array) => Response<unknown, unknown>] {
   const decode = channelDecoder(codec ?? 'json', channel);
   const decodeResponse = (bytes: Uint8Array): Response<unknown, unknown> => {
@@ -85,7 +146,9 @@ export function callCodec(
     const [targetEnd, requestEnd] = [parts[0], parts[0] + parts[1]];
     const [end, created] = [requestEnd + parts[2], parts[3] === 1];
     const target = data.toString('utf8', 0, targetEnd);
-    const head = { request: decode(data.subarray(targetEnd, requestEnd)), target, created };
+    const sent = decode(data.subarray(targetEnd, requestEnd));
+    const request = routed ? { relay: '', channel: '', value: sent } : sent;
+    const head = { request, target, created };
     if (parts[4] === 0) {
       const error = FlezhaError.fromDocument(data.toString('utf8', requestEnd, end));
       return { ...head, ok: false, error: error as FlezhaError };
