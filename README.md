@@ -6,6 +6,9 @@ per-cell exclusivity, durability, retries, timers, credit, routing and steps
 runs. This package supplies
 threads and user code, and nothing else.
 
+[Flezha](https://github.com/flezha/flezha) runs many lightweight, composable workers, called relays,
+in one distributed, durable runtime.
+
 **Support tier:**
 [tier 2](https://github.com/flezha/flezha/blob/main/docs/public/publishing/maturity.md#sdk-node),
 passes the full conformance run in CI exactly as tier 1 does, with every capability
